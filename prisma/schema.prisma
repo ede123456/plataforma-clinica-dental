@@ -1,0 +1,275 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DENTIST
+  RECEPTION
+  ASSISTANT
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum ToothStatus {
+  HEALTHY
+  CARIES
+  RESTORATION
+  CROWN
+  IMPLANT
+  EXTRACTION
+  ROOT_CANAL
+  MISSING
+  PENDING
+}
+
+enum BudgetStatus {
+  DRAFT
+  SENT
+  APPROVED
+  REJECTED
+}
+
+enum TreatmentStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  INSURANCE
+}
+
+enum FileType {
+  XRAY
+  CLINICAL_PHOTO
+  PDF
+  CONSENT
+  OTHER
+}
+
+model Clinic {
+  id              String        @id @default(cuid())
+  name            String
+  email           String        @unique
+  phone           String?
+  address         String?
+  taxId           String?
+  openingHours    Json?
+  paymentMethods  PaymentMethod[] @default([])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  users           User[]
+  patients        Patient[]
+  treatments      Treatment[]
+  budgets         Budget[]
+  appointments    Appointment[]
+  payments        Payment[]
+  invoices        Invoice[]
+  files           File[]
+}
+
+model User {
+  id            String    @id @default(cuid())
+  clinicId      String
+  name          String
+  email         String    @unique
+  passwordHash  String
+  role          Role      @default(RECEPTION)
+  specialty     String?
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  clinic        Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  histories     MedicalHistory[]
+  appointments  Appointment[] @relation("DoctorAppointments")
+  treatments    Treatment[] @relation("DoctorTreatments")
+}
+
+model Patient {
+  id                String        @id @default(cuid())
+  clinicId          String
+  fullName          String
+  birthDate         DateTime
+  phone             String
+  email             String?
+  address           String?
+  emergencyContact  String?
+  allergies         String?
+  diseases          String?
+  currentMeds       String?
+  medicalBackground String?
+  notes             String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  clinic            Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  histories         MedicalHistory[]
+  dentalChart       DentalChart?
+  appointments      Appointment[]
+  treatments        Treatment[]
+  budgets           Budget[]
+  payments          Payment[]
+  invoices          Invoice[]
+  files             File[]
+
+  @@index([clinicId, fullName])
+}
+
+model MedicalHistory {
+  id            String   @id @default(cuid())
+  clinicId      String
+  patientId     String
+  doctorId      String
+  diagnosis     String
+  evolution     String
+  procedures    String?
+  observations  String?
+  attachments   Json?
+  createdAt     DateTime @default(now())
+  patient       Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor        User     @relation(fields: [doctorId], references: [id])
+
+  @@index([clinicId, patientId])
+}
+
+model DentalChart {
+  id         String   @id @default(cuid())
+  clinicId   String
+  patientId  String   @unique
+  teeth      Json
+  notes      String?
+  updatedAt  DateTime @updatedAt
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+}
+
+model Appointment {
+  id          String            @id @default(cuid())
+  clinicId    String
+  patientId   String
+  doctorId    String
+  startsAt    DateTime
+  durationMin Int               @default(45)
+  reason      String
+  status      AppointmentStatus @default(SCHEDULED)
+  reminderAt  DateTime?
+  notes       String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  clinic      Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient     Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      User              @relation("DoctorAppointments", fields: [doctorId], references: [id])
+
+  @@index([clinicId, startsAt])
+}
+
+model Treatment {
+  id            String          @id @default(cuid())
+  clinicId      String
+  patientId     String
+  doctorId      String?
+  name          String
+  description   String?
+  status        TreatmentStatus @default(PENDING)
+  estimatedDate DateTime?
+  price         Decimal         @db.Decimal(10, 2)
+  progress      Int             @default(0)
+  notes         String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  clinic        Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient       Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor        User?           @relation("DoctorTreatments", fields: [doctorId], references: [id])
+  budgetItems   BudgetItem[]
+}
+
+model Budget {
+  id         String       @id @default(cuid())
+  clinicId   String
+  patientId  String
+  code       String
+  status     BudgetStatus @default(DRAFT)
+  discount   Decimal      @default(0) @db.Decimal(10, 2)
+  tax         Decimal      @default(0) @db.Decimal(10, 2)
+  subtotal   Decimal      @default(0) @db.Decimal(10, 2)
+  total      Decimal      @default(0) @db.Decimal(10, 2)
+  notes      String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  clinic     Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient    Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  items      BudgetItem[]
+}
+
+model BudgetItem {
+  id           String    @id @default(cuid())
+  budgetId     String
+  treatmentId  String?
+  description  String
+  unitPrice    Decimal   @db.Decimal(10, 2)
+  quantity     Int       @default(1)
+  discount     Decimal   @default(0) @db.Decimal(10, 2)
+  tax          Decimal   @default(0) @db.Decimal(10, 2)
+  total        Decimal   @db.Decimal(10, 2)
+  budget       Budget    @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  treatment    Treatment? @relation(fields: [treatmentId], references: [id])
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  clinicId    String
+  patientId   String
+  invoiceId   String?
+  amount      Decimal       @db.Decimal(10, 2)
+  method      PaymentMethod
+  reference   String?
+  paidAt      DateTime      @default(now())
+  notes       String?
+  clinic      Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient     Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  invoice     Invoice?      @relation(fields: [invoiceId], references: [id])
+}
+
+model File {
+  id          String   @id @default(cuid())
+  clinicId    String
+  patientId   String
+  name        String
+  url         String
+  type        FileType @default(OTHER)
+  mimeType    String?
+  size        Int?
+  uploadedAt  DateTime @default(now())
+  clinic      Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+}
+
+model Invoice {
+  id          String   @id @default(cuid())
+  clinicId    String
+  patientId   String
+  number      String
+  subtotal    Decimal  @db.Decimal(10, 2)
+  tax         Decimal  @default(0) @db.Decimal(10, 2)
+  total       Decimal  @db.Decimal(10, 2)
+  balance     Decimal  @default(0) @db.Decimal(10, 2)
+  issuedAt    DateTime @default(now())
+  dueAt       DateTime?
+  clinic      Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  payments    Payment[]
+}
